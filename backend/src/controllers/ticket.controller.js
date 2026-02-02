@@ -536,6 +536,71 @@ const deleteAttachment = asyncHandler(async (req, res) => {
 });
 
 /**
+ * @desc    Download attachment from ticket
+ * @route   GET /api/tickets/:id/attachments/:attachmentId/download
+ * @access  Private
+ */
+const downloadAttachment = asyncHandler(async (req, res) => {
+    const ticket = await Ticket.findById(req.params.id)
+        .populate('createdBy', 'name')
+        .populate('assignedTo', 'name')
+        .populate('departmentId', 'name');
+
+    if (!ticket) throw new NotFoundError('Ticket not found');
+
+    // Permission check: same as viewing ticket
+    const isCreator = ticket.createdBy._id.toString() === req.user._id.toString();
+    const isAssigned = ticket.assignedTo?._id.toString() === req.user._id.toString();
+    const isAdminInDept = req.user.role === 'Admin' &&
+                          req.user.department?.toString() === ticket.departmentId._id.toString();
+    const isSuperAdmin = req.user.role === 'SuperAdmin';
+
+    if (!isCreator && !isAssigned && !isAdminInDept && !isSuperAdmin) {
+        throw new AuthorizationError('You do not have permission to download attachments from this ticket');
+    }
+
+    // Get attachment
+    const attachment = ticket.attachments.id(req.params.attachmentId);
+    if (!attachment) throw new NotFoundError('Attachment not found');
+
+    // Handle S3 files
+    if (attachment.s3Key) {
+        try {
+            // Generate presigned URL with 1 hour expiry
+            const presignedUrl = await s3Service.generatePresignedUrl(attachment.s3Key);
+
+            // Redirect to presigned URL for download
+            return res.redirect(presignedUrl);
+        } catch (error) {
+            logger.error(`Failed to generate presigned URL: ${error.message}`);
+            throw new Error('Failed to generate download link');
+        }
+    }
+
+    // Handle local files
+    if (attachment.path) {
+        const fs = require('fs');
+        const path = require('path');
+
+        const absolutePath = path.resolve(attachment.path);
+
+        if (!fs.existsSync(absolutePath)) {
+            throw new NotFoundError('File not found on server');
+        }
+
+        // Set headers for download
+        res.setHeader('Content-Type', attachment.mimetype);
+        res.setHeader('Content-Disposition', `attachment; filename="${attachment.originalName}"`);
+        res.setHeader('Content-Length', attachment.size);
+
+        // Send file
+        return res.sendFile(absolutePath);
+    }
+
+    throw new NotFoundError('File location not found');
+});
+
+/**
  * @desc    Get ticket status history
  * @route   GET /api/tickets/:id/history
  * @access  Private
@@ -564,5 +629,6 @@ module.exports = {
     rateTicket,
     uploadAttachment,
     deleteAttachment,
+    downloadAttachment,
     getTicketHistory
 };

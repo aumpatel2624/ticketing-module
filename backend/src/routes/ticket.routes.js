@@ -11,6 +11,7 @@ const {
     rateTicket,
     uploadAttachment,
     deleteAttachment,
+    downloadAttachment,
     getTicketHistory
 } = require('../controllers/ticket.controller');
 const { authenticate } = require('../middleware/auth');
@@ -26,7 +27,7 @@ const {
     rateTicketSchema,
     ticketListQuerySchema
 } = require('../validators/ticket.validator');
-const { objectIdSchema } = require('../validators/user.validator');
+const { objectIdSchema, nestedObjectIdSchema } = require('../validators/user.validator');
 
 /**
  * @swagger
@@ -255,7 +256,44 @@ router.post('/:id/attachments', authenticate, validateParams(objectIdSchema), up
  *       200:
  *         description: Attachment deleted successfully
  */
-router.delete('/:id/attachments/:attachmentId', authenticate, validateParams(objectIdSchema), deleteAttachment);
+router.delete('/:id/attachments/:attachmentId', authenticate, validateParams(nestedObjectIdSchema), deleteAttachment);
+
+/**
+ * @swagger
+ * /tickets/{id}/attachments/{attachmentId}/download:
+ *   get:
+ *     summary: Download attachment
+ *     description: Download a file attachment from the ticket
+ *     tags: [Tickets]
+ *     security:
+ *       - bearerAuth: []
+ *     parameters:
+ *       - in: path
+ *         name: id
+ *         required: true
+ *         schema:
+ *           type: string
+ *       - in: path
+ *         name: attachmentId
+ *         required: true
+ *         schema:
+ *           type: string
+ *     responses:
+ *       200:
+ *         description: File downloaded successfully
+ *         content:
+ *           application/octet-stream:
+ *             schema:
+ *               type: string
+ *               format: binary
+ *       302:
+ *         description: Redirected to S3 presigned URL
+ *       403:
+ *         description: Permission denied
+ *       404:
+ *         description: Ticket or attachment not found
+ */
+router.get('/:id/attachments/:attachmentId/download', authenticate, validateParams(nestedObjectIdSchema), downloadAttachment);
 
 /**
  * @swagger
